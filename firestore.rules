@@ -5,7 +5,7 @@ rules_version = '2';
 //
 // Roles (users/{uid}.role): manager | admin | viewer
 //   manager: everything + manage users
-//   admin:   read + write routes
+//   admin:   read + write routes + manage users
 //   viewer:  read routes only
 // A user whose doc is missing or has active != true can do nothing
 // (except read their own profile, so the app can show "account disabled").
@@ -38,6 +38,11 @@ service cloud.firestore {
 
     function isManager() {
       return isActive() && role() == "manager";
+    }
+
+    // Who can register and manage users (manager + admin).
+    function canManageUsers() {
+      return isActive() && role() in ["manager", "admin"];
     }
 
     function isEditor() {
@@ -79,23 +84,23 @@ service cloud.firestore {
 
     match /users/{userId} {
       // Own profile (needed at login, even when disabled); managers read all.
-      allow read: if (isSignedIn() && request.auth.uid == userId) || isManager();
+      allow read: if (isSignedIn() && request.auth.uid == userId) || canManageUsers();
 
-      // Only managers register users.
-      allow create: if isManager()
+      // Managers and admins register users.
+      allow create: if canManageUsers()
         && validUser(request.resource.data)
         && request.resource.data.createdBy == request.auth.uid;
 
-      // Only managers update profiles. Nobody can change their OWN role
-      // or active flag (so a manager cannot demote or disable themselves).
-      allow update: if isManager()
+      // Managers and admins update profiles. Nobody can change their OWN role
+      // or active flag (so nobody can demote or disable themselves).
+      allow update: if canManageUsers()
         && validUser(request.resource.data)
         && (userId != request.auth.uid
             || (request.resource.data.role == resource.data.role
                 && request.resource.data.active == resource.data.active));
 
-      // Not used by the app; managers may delete other profiles, never their own.
-      allow delete: if isManager() && userId != request.auth.uid;
+      // Not used by the app; managers/admins may delete other profiles, never their own.
+      allow delete: if canManageUsers() && userId != request.auth.uid;
     }
 
     // ---------- Everything else ----------

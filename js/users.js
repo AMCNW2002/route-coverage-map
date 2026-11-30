@@ -1,4 +1,4 @@
-// users.html: register users and manage roles / active flag (manager only).
+// users.html: register users and manage roles / active flag (manager + admin).
 
 import { initializeApp, getApps } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -50,7 +50,7 @@ async function registerUser({ name, email, password, role }, createdBy) {
 
 // ---------- Page ----------
 
-const me = await requireRole(["manager"]);
+const me = await requireRole(["manager", "admin"]);
 
 $("user-name").textContent = me.name;
 $("user-role").textContent = me.role;

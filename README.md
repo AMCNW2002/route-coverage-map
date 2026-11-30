@@ -187,7 +187,7 @@ Use 3 test accounts: **manager**, **admin** and **viewer**. Run the checks on th
 **Roles and users**
 - [ ] Manager: sees the Users link, can register a user and stays logged in afterwards.
 - [ ] Manager: can change another user's role and disable or enable them. Their own row is locked.
-- [ ] Admin: no Users link, and `users.html` redirects to the login page. Can add, edit and delete routes.
+- [ ] Admin: sees the Users link and can register users and change roles. Can add, edit and delete routes.
 - [ ] Viewer: sees the map, routes and territories only. No Add, Edit, Delete, Import, Regenerate or territory buttons. Export works.
 - [ ] Changing a user's role takes effect at their next page load or login.
 
@@ -232,7 +232,7 @@ await tryIt("write another collection", () => fs.setDoc(fs.doc(db, "settings", "
 ```
 
 - [ ] All 6 lines say **✅ blocked (permission-denied)**. A blocked test route may flash in the list for a moment before Firestore rejects it; that is normal.
-- [ ] As an **admin**, the last three lines are blocked. The first three are allowed because admins may edit routes; delete the "RULES TEST" route afterwards.
+- [ ] As an **admin**, "make myself manager" and "write another collection" are blocked. The others are allowed because admins may edit routes and manage users; delete the "RULES TEST" route afterwards.
 
 ---
 
@@ -273,7 +273,7 @@ Avoid geoBoundaries `gbOpen/LKA/ADM0`. It is very coarse (629 points) and its so
 
 ---
 
-## User management (users.html, manager only)
+## User management (users.html, manager + admin)
 
 Open it from the **Users** link in the top bar. Only managers see this link, and anyone else who opens `users.html` is sent back to the login page.
 
