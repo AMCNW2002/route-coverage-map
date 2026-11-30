@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Users – Route Coverage Map</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-body auth-pending">
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="brand-mark brand-mark-sm" aria-hidden="true">RC</span>
+      <span>Route Coverage Map</span>
+      <nav class="topbar-nav">
+        <a href="app.html" class="topbar-link">Map</a>
+        <a href="users.html" class="topbar-link active" aria-current="page">Users</a>
+      </nav>
+    </div>
+    <div class="topbar-user">
+      <span id="user-name"></span>
+      <span id="user-role" class="role-badge"></span>
+      <button type="button" id="logout-btn" class="btn btn-secondary btn-sm">Logout</button>
+    </div>
+  </header>
+
+  <p id="loading" class="app-loading muted">Checking your session…</p>
+
+  <main class="page">
+    <!-- Register a new user -->
+    <section class="panel">
+      <h2>Register user</h2>
+      <!-- autocomplete="off"/"new-password" stops the browser filling in YOUR saved login here -->
+      <form id="register-form" class="form-grid" autocomplete="off">
+        <div>
+          <label for="reg-name">Name</label>
+          <input id="reg-name" type="text" autocomplete="off" required>
+        </div>
+        <div>
+          <label for="reg-email">Email</label>
+          <input id="reg-email" type="email" autocomplete="off" spellcheck="false" required>
+        </div>
+        <div>
+          <label for="reg-password">Temporary password</label>
+          <input id="reg-password" type="text" autocomplete="new-password" minlength="6" required>
+        </div>
+        <div>
+          <label for="reg-role">Role</label>
+          <select id="reg-role" required>
+            <option value="viewer">Viewer – view map only</option>
+            <option value="admin">Admin – view + edit routes</option>
+            <option value="manager">Manager – everything + users</option>
+          </select>
+        </div>
+        <div class="form-actions">
+          <button type="submit" id="register-btn" class="btn btn-primary">Create user</button>
+        </div>
+      </form>
+      <div id="register-msg" class="alert" role="alert" hidden></div>
+    </section>
+
+    <!-- Existing users -->
+    <section class="panel">
+      <h2>Users</h2>
+      <div id="users-msg" class="alert" role="alert" hidden></div>
+      <div class="table-wrap">
+        <table class="table">
+          <thead>
+            <tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Created</th></tr>
+          </thead>
+          <tbody id="users-body">
+            <tr><td colspan="5" class="muted">Loading…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted small">Users cannot be deleted from here. Disable them instead (see README).</p>
+    </section>
+  </main>
+
+  <script type="module" src="js/users.js"></script>
+</body>
+</html>

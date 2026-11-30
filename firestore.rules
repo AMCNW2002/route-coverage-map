@@ -1,0 +1,108 @@
+rules_version = '2';
+
+// Security rules for the Route Coverage Map.
+// Publish: Firebase console > Firestore Database > Rules > paste this file > Publish.
+//
+// Roles (users/{uid}.role): manager | admin | viewer
+//   manager: everything + manage users
+//   admin:   read + write routes
+//   viewer:  read routes only
+// A user whose doc is missing or has active != true can do nothing
+// (except read their own profile, so the app can show "account disabled").
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Helpers ----------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // The signed-in user's profile document.
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function hasProfile() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function role() {
+      return userDoc().data.role;
+    }
+
+    function isActive() {
+      return hasProfile() && userDoc().data.active == true;
+    }
+
+    function isManager() {
+      return isActive() && role() == "manager";
+    }
+
+    function isEditor() {
+      return isActive() && role() in ["manager", "admin"];
+    }
+
+    // Shape of a route document.
+    function validRoute(d) {
+      return d.keys().hasOnly(["name", "color", "locations", "territory",
+                               "territoryEdited", "updatedAt", "updatedBy"])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.color is string && d.color.matches("^#[0-9a-fA-F]{6}$")
+        && d.locations is list && d.locations.size() <= 500
+        && (d.territory == null || d.territory is string)
+        && d.territoryEdited is bool;
+    }
+
+    // Shape of a user profile document.
+    function validUser(d) {
+      return d.keys().hasOnly(["name", "email", "role", "active",
+                               "createdAt", "createdBy", "updatedAt", "updatedBy"])
+        && d.name is string && d.name.size() > 0
+        && d.email is string
+        && d.role in ["manager", "admin", "viewer"]
+        && d.active is bool;
+    }
+
+    // ---------- Routes ----------
+
+    match /routes/{routeId} {
+      // Any active user (viewer, admin, manager) can see routes.
+      allow read: if isActive();
+      // Only active managers/admins can change them.
+      allow create, update: if isEditor() && validRoute(request.resource.data);
+      allow delete: if isEditor();
+    }
+
+    // ---------- Users ----------
+
+    match /users/{userId} {
+      // Own profile (needed at login, even when disabled); managers read all.
+      allow read: if (isSignedIn() && request.auth.uid == userId) || isManager();
+
+      // Only managers register users.
+      allow create: if isManager()
+        && validUser(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+
+      // Only managers update profiles. Nobody can change their OWN role
+      // or active flag (so a manager cannot demote or disable themselves).
+      allow update: if isManager()
+        && validUser(request.resource.data)
+        && (userId != request.auth.uid
+            || (request.resource.data.role == resource.data.role
+                && request.resource.data.active == resource.data.active));
+
+      // Not used by the app; managers may delete other profiles, never their own.
+      allow delete: if isManager() && userId != request.auth.uid;
+    }
+
+    // ---------- Everything else ----------
+    // No other collections exist. Anything not matched above is denied by
+    // default; this rule just makes that explicit.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

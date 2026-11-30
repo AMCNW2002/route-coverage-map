@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in – Route Coverage Map</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="login-body">
+  <main class="login-box">
+    <header class="brand">
+      <div class="brand-mark" aria-hidden="true">RC</div>
+      <div>
+        <h1>Route Coverage Map</h1>
+        <p class="muted">Sri Lanka</p>
+      </div>
+    </header>
+
+    <div id="message" class="alert" role="alert" hidden></div>
+
+    <!-- Saved account cards -->
+    <section id="accounts-section" hidden>
+      <h2>Choose an account</h2>
+      <ul id="account-list" class="account-list"></ul>
+      <button type="button" id="use-another" class="link-button">Use another account</button>
+    </section>
+
+    <!-- Email / password form (real <form> so password managers can save + autofill) -->
+    <section id="login-section" hidden>
+      <h2 id="login-title">Sign in</h2>
+      <form id="login-form" method="post" action="#">
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" autocomplete="username"
+               inputmode="email" spellcheck="false" required>
+
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password"
+               autocomplete="current-password" required>
+
+        <button type="submit" id="submit-btn" class="btn btn-primary btn-block">Sign in</button>
+      </form>
+      <button type="button" id="back-to-accounts" class="link-button" hidden>&larr; Back to saved accounts</button>
+    </section>
+
+    <p class="footnote muted">No account? Ask your manager to register you.</p>
+  </main>
+
+  <script type="module">
+    import { isConfigured } from "./js/firebase-config.js";
+    import { login, resumeSession, getSessionUser, logout, friendlyError } from "./js/auth.js";
+    import { getAccounts, saveAccount, removeAccount, getInitials, SAVE_PASSWORDS } from "./js/accounts.js";
+
+    const $ = (id) => document.getElementById(id);
+    const messageBox = $("message");
+    const accountsSection = $("accounts-section");
+    const loginSection = $("login-section");
+    const accountList = $("account-list");
+    const form = $("login-form");
+    const emailInput = $("email");
+    const passwordInput = $("password");
+    const submitBtn = $("submit-btn");
+    const backBtn = $("back-to-accounts");
+
+    let sessionUid = null; // uid of the Firebase session saved in this browser
+
+    // ---------- Messages ----------
+    function showMessage(text, type = "error") {
+      messageBox.textContent = text;
+      messageBox.className = `alert alert-${type}`;
+      messageBox.hidden = false;
+    }
+    function hideMessage() { messageBox.hidden = true; }
+
+    // ---------- Views ----------
+    function showAccounts() {
+      loginSection.hidden = true;
+      accountsSection.hidden = false;
+      renderAccounts();
+    }
+
+    function showForm(email = "") {
+      accountsSection.hidden = true;
+      loginSection.hidden = false;
+      backBtn.hidden = getAccounts().length === 0;
+      $("login-title").textContent = email ? "Enter your password" : "Sign in";
+      emailInput.value = email;
+      passwordInput.value = "";
+      (email ? passwordInput : emailInput).focus();
+    }
+
+    // Small solid avatar color picked from the email (same email = same color).
+    const AVATAR_COLORS = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#db2777", "#0891b2", "#4b5563", "#b91c1c"];
+    function avatarColor(email) {
+      let hash = 0;
+      for (const ch of email) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+      return AVATAR_COLORS[hash % AVATAR_COLORS.length];
+    }
+
+    // Build the account cards (textContent only, never innerHTML with user data).
+    function renderAccounts() {
+      const accounts = getAccounts();
+      accountList.replaceChildren();
+      if (accounts.length === 0) { showForm(); return; }
+
+      for (const acc of accounts) {
+        const li = document.createElement("li");
+        li.className = "account-card";
+
+        const main = document.createElement("button");
+        main.type = "button";
+        main.className = "account-main";
+        main.addEventListener("click", () => chooseAccount(acc, main));
+
+        const avatar = document.createElement("span");
+        avatar.className = "avatar";
+        avatar.style.background = avatarColor(acc.email);
+        avatar.textContent = getInitials(acc.name || acc.email);
+
+        const info = document.createElement("span");
+        info.className = "account-info";
+        const name = document.createElement("span");
+        name.className = "account-name";
+        name.textContent = acc.name || acc.email;
+        const email = document.createElement("span");
+        email.className = "account-email";
+        email.textContent = acc.email;
+        info.append(name, email);
+
+        if (acc.uid === sessionUid) {
+          const status = document.createElement("span");
+          status.className = "account-status";
+          status.textContent = "Signed in";
+          info.append(status);
+        }
+
+        const badge = document.createElement("span");
+        badge.className = `role-badge role-${acc.role}`;
+        badge.textContent = acc.role || "unknown";
+
+        main.append(avatar, info, badge);
+
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "account-remove";
+        remove.title = "Remove this account from this device";
+        remove.setAttribute("aria-label", `Remove ${acc.email}`);
+        remove.textContent = "×";
+        remove.addEventListener("click", () => removeCard(acc));
+
+        li.append(main, remove);
+        accountList.append(li);
+      }
+    }
+
+    // ---------- Actions ----------
+
+    // Card clicked: reuse a still-valid session, otherwise ask for the password.
+    async function chooseAccount(acc, cardButton) {
+      hideMessage();
+      cardButton.disabled = true;
+      try {
+        const profile = await resumeSession(acc.uid);
+        if (profile) {
+          saveAccount(profile); // refresh name/role on the card
+          window.location.href = "app.html";
+          return;
+        }
+        // TODO (saved passwords): auto-submit when a password is saved.
+        // Only active if SAVE_PASSWORDS = true in js/accounts.js.
+        if (SAVE_PASSWORDS && acc.password) {
+          showForm(acc.email);
+          passwordInput.value = acc.password;
+          form.requestSubmit();
+          return;
+        }
+        showForm(acc.email);
+      } catch (err) {
+        sessionUid = null;
+        showMessage(friendlyError(err));
+        renderAccounts();
+      } finally {
+        cardButton.disabled = false;
+      }
+    }
+
+    // Remove a card. If it is the current session, sign that session out too.
+    async function removeCard(acc) {
+      removeAccount(acc.uid);
+      if (acc.uid === sessionUid) {
+        sessionUid = null;
+        await logout(null);
+      }
+      getAccounts().length ? renderAccounts() : showForm();
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      hideMessage();
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Signing in…";
+      try {
+        const profile = await login(emailInput.value, passwordInput.value);
+        saveAccount({ ...profile, password: passwordInput.value }); // password is dropped unless SAVE_PASSWORDS
+        window.location.href = "app.html";
+      } catch (err) {
+        showMessage(friendlyError(err));
+        passwordInput.value = "";
+        passwordInput.focus();
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Sign in";
+      }
+    });
+
+    $("use-another").addEventListener("click", () => { hideMessage(); showForm(); });
+    backBtn.addEventListener("click", () => { hideMessage(); showAccounts(); });
+
+    // ---------- Start ----------
+    const reason = new URLSearchParams(location.search).get("reason");
+    if (reason) showMessage(friendlyError({ code: reason }));
+
+    if (!isConfigured) {
+      showMessage("Firebase is not configured yet. Paste your web config into js/firebase-config.js (see README).");
+      submitBtn.disabled = true;
+    }
+
+    getAccounts().length ? showAccounts() : showForm();
+
+    // Mark the card whose Firebase session is still saved in this browser.
+    if (isConfigured) {
+      getSessionUser().then((user) => {
+        sessionUid = user ? user.uid : null;
+        if (!accountsSection.hidden) renderAccounts();
+      });
+    }
+  </script>
+</body>
+</html>

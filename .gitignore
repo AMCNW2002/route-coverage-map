@@ -1,0 +1,8 @@
+# Company route data must never be committed (it lives in Firestore).
+routes-backup-*.json
+*.backup.json
+
+# Editor / OS files
+.vscode/
+.DS_Store
+Thumbs.db

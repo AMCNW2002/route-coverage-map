@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Route Coverage Map</title>
+  <link rel="icon" href="data:,">
+
+  <!-- Leaflet 1.9.4 -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <!-- Turf 7.1.0 -->
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@7.1.0/turf.min.js"
+          integrity="sha256-xFr0VRlS+kHwSTz0jDU5sYAHdPKr/AMexq9yrM8Yvp8=" crossorigin=""></script>
+
+  <!-- Leaflet-Geoman 2.20.8 (manual territory editing) -->
+  <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.8/dist/leaflet-geoman.css"
+        integrity="sha256-oN+OD2MB+fcddyssYZE7uQlK4HNf0iI8zRrs2HHqJQw=" crossorigin="">
+  <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.20.8/dist/leaflet-geoman.js"
+          integrity="sha256-ssD6qkbHX2Sk8Cby62GF34Myn3LF3Dmna+pgpE/lvO0=" crossorigin=""></script>
+
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="app-body auth-pending">
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span class="brand-mark brand-mark-sm" aria-hidden="true">RC</span>
+      <span>Route Coverage Map</span>
+      <nav class="topbar-nav" data-requires-role="manager" hidden>
+        <a href="app.html" class="topbar-link active" aria-current="page">Map</a>
+        <a href="users.html" class="topbar-link">Users</a>
+      </nav>
+    </div>
+    <div class="topbar-user">
+      <span id="user-name"></span>
+      <span id="user-role" class="role-badge"></span>
+      <button type="button" id="logout-btn" class="btn btn-secondary btn-sm">Logout</button>
+    </div>
+  </header>
+
+  <p id="loading" class="app-loading muted">Checking your session…</p>
+
+  <div class="app-layout">
+    <aside class="sidebar">
+      <!-- Route list -->
+      <div id="list-view">
+        <div class="sidebar-header">
+          <h2>Routes</h2>
+          <button type="button" id="add-route-btn" class="btn btn-primary btn-sm"
+                  data-requires-role="manager admin" hidden>+ Add route</button>
+        </div>
+        <div id="routes-msg" class="alert" role="alert" hidden></div>
+        <div id="territory-warn" class="alert alert-warn small" hidden></div>
+        <ul id="route-list" class="route-list">
+          <li class="muted route-empty">Loading routes…</li>
+        </ul>
+
+        <div class="sidebar-section" data-requires-role="manager admin" hidden>
+          <h3>Territories</h3>
+          <button type="button" id="regen-btn" class="btn btn-secondary btn-sm">Regenerate territories</button>
+          <p id="territory-status" class="small muted territory-status" aria-live="polite"></p>
+        </div>
+
+        <div class="sidebar-section">
+          <label class="checkbox">
+            <input type="checkbox" id="road-paths-toggle">
+            Show road paths (OSRM)
+          </label>
+        </div>
+
+        <div class="sidebar-section">
+          <h3>Backup</h3>
+          <div class="button-row">
+            <button type="button" id="export-btn" class="btn btn-secondary btn-sm">Export JSON</button>
+            <button type="button" id="import-btn" class="btn btn-secondary btn-sm"
+                    data-requires-role="manager" hidden>Import JSON</button>
+          </div>
+          <input type="file" id="import-file" accept=".json,application/json" hidden>
+        </div>
+      </div>
+
+      <!-- Add / edit route (manager + admin) -->
+      <form id="route-form" hidden novalidate>
+        <h2 id="form-title">Add route</h2>
+        <div id="form-msg" class="alert" role="alert" hidden></div>
+
+        <label for="route-name">Route name</label>
+        <input id="route-name" type="text" maxlength="80" autocomplete="off">
+
+        <label>Color</label>
+        <div id="color-palette" class="color-palette"></div>
+        <div class="color-custom">
+          <input type="color" id="route-color" aria-label="Custom color">
+          <span class="muted small">Custom</span>
+        </div>
+        <p id="color-note" class="small color-note"></p>
+
+        <label>Locations <span class="muted">(in visit order)</span></label>
+        <ol id="loc-list" class="loc-list"></ol>
+
+        <label for="loc-search">Add location</label>
+        <div class="loc-search">
+          <input id="loc-search" type="text" placeholder="Type a place name…" autocomplete="off">
+          <ul id="search-results" class="search-results" hidden></ul>
+        </div>
+        <p id="search-status" class="muted small" aria-live="polite"></p>
+        <button type="button" id="pin-btn" class="btn btn-secondary btn-sm">Pin on map</button>
+
+        <div class="form-buttons">
+          <button type="submit" id="save-btn" class="btn btn-primary">Save route</button>
+          <button type="button" id="cancel-btn" class="btn btn-secondary">Cancel</button>
+        </div>
+      </form>
+    </aside>
+
+    <div class="map-wrap">
+      <div id="map"></div>
+      <div id="map-message" class="map-message alert alert-error" role="alert" hidden></div>
+      <div id="pin-banner" class="map-message alert alert-info pin-banner" hidden>
+        <span id="pin-text"></span>
+        <button type="button" id="pin-cancel" class="btn btn-secondary btn-sm">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { requireRole, logout, applyRoleVisibility } from "./js/auth.js";
+    import { createMap, loadSriLankaBoundary } from "./js/map.js";
+    import { initRoutes } from "./js/routes.js";
+
+    // Any active user may see this page; others are sent back to index.html.
+    const me = await requireRole(["manager", "admin", "viewer"]);
+
+    // Top bar
+    document.getElementById("user-name").textContent = me.name;
+    const badge = document.getElementById("user-role");
+    badge.textContent = me.role;
+    badge.classList.add(`role-${me.role}`);
+    document.getElementById("logout-btn").addEventListener("click", () => logout());
+
+    // Hide manager/admin-only elements (Users link, and edit buttons in later phases).
+    applyRoleVisibility(me.role);
+
+    // Show the layout, then create the map (it needs a visible, sized container).
+    document.body.classList.remove("auth-pending");
+    document.getElementById("loading").hidden = true;
+
+    const map = createMap("map");
+    initRoutes(map, me); // route list + live data (does not wait for the boundary)
+    try {
+      await loadSriLankaBoundary(map);
+    } catch (err) {
+      console.error(err);
+      const box = document.getElementById("map-message");
+      box.textContent = `Sri Lanka boundary not loaded: ${err.message} See README > "Sri Lanka boundary data".`;
+      box.hidden = false;
+    }
+  </script>
+</body>
+</html>
