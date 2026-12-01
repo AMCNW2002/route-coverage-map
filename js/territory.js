@@ -3,11 +3,16 @@
 // No Firestore here: callers save results through db.js.
 
 export const TERRITORY_CONFIG = {
-  // "road-buffer": narrow coverage strip around each route's real road path (OSRM).
+  // "shop-buffer": a circle of bufferKm around every shop, merged per route.
+  //                Fast, works for any number of shops and any shop order.
+  // "road-buffer": strip around the route's OSRM road path (max 100 stops,
+  //                stops must be in driving order, heavy for long routes).
   // "voronoi":     split the whole island between routes (old Phase 5 behaviour;
   //                this is what produced the very large colored regions).
-  method: "road-buffer",
-  bufferKm: 3,               // road-buffer: coverage width on EACH side of the road
+  method: "shop-buffer",
+  bufferKm: 3,               // radius around each shop (shop-buffer) or each side of the road (road-buffer)
+  circleSteps: 24,           // shop-buffer: corners per circle (fewer = faster, still round enough)
+  shapeSimplifyTolerance: 0.0003, // shop-buffer: ~30 m, keeps the stored shape small
   lineSimplifyTolerance: 0.0001, // ~11 m: smooths the OSRM line before buffering (faster, same area)
 
   fillOpacity: 0.5,          // stronger colour, still see-through so road names stay readable
@@ -20,9 +25,9 @@ export const TERRITORY_CONFIG = {
 
 // Tag stored inside each generated territory, so territories made with an
 // older method or width are detected and regenerated automatically.
-export const METHOD_TAG = TERRITORY_CONFIG.method === "road-buffer"
-  ? `road-buffer-${TERRITORY_CONFIG.bufferKm}km`
-  : "voronoi";
+export const METHOD_TAG = TERRITORY_CONFIG.method === "voronoi"
+  ? "voronoi"
+  : `${TERRITORY_CONFIG.method}-${TERRITORY_CONFIG.bufferKm}km`;
 
 // ====================================================================
 // Storage format: Firestore cannot hold nested arrays, so territory
@@ -62,8 +67,9 @@ export function territoryLabel(route) {
   if (isManual(route)) return "manually edited";
   const geom = parseTerritory(route.territory);
   if (!geom) return "none yet";
-  return geom.method === "voronoi" || !geom.method
-    ? "automatic (whole-area split)"
+  if (geom.method === "voronoi" || !geom.method) return "automatic (whole-area split)";
+  return geom.method.startsWith("shop-buffer")
+    ? `${TERRITORY_CONFIG.bufferKm} km around each shop`
     : `road coverage ±${TERRITORY_CONFIG.bufferKm} km`;
 }
 
@@ -179,11 +185,67 @@ export function computeBufferTerritories(routes, boundary, roadPaths) {
   return result;
 }
 
+// Let the browser draw and react between heavy steps (avoids "Page Unresponsive").
+const breathe = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// Shop-buffer method: a circle around every shop, merged per route.
+// Overlaps: the route listed first keeps the shared area; manual territories win.
+export async function computeShopTerritories(routes, boundary) {
+  const result = new Map();
+  // Areas already given out (manual territories first, then earlier routes)
+  const given = routes.filter(isManual).map((r) => turf.feature(parseTerritory(r.territory)));
+
+  for (const r of routes) {
+    if (isManual(r)) continue;
+    // Many shops share one town point: one circle per distinct place (~10 m)
+    const places = [...new Map(r.locations.map((l) => [`${l.lat.toFixed(4)},${l.lng.toFixed(4)}`, l])).values()];
+    if (places.length === 0) { result.set(r.id, null); continue; }
+
+    const circles = places.map((l) => round(turf.circle([l.lng, l.lat], TERRITORY_CONFIG.bufferKm,
+      { units: "kilometers", steps: TERRITORY_CONFIG.circleSteps })));
+    // If Turf's merge fails (rare precision bug), keep the circles as one multi-shape.
+    let shape = safe(() => unionAll(circles), () => turf.combine(fc(circles)).features[0]);
+    await breathe();
+    shape = shape && safe(() => turf.intersect(fc([shape, boundary])), () => shape); // no coverage over the sea
+    // Remove areas of earlier routes, but only those that actually overlap.
+    for (const other of given) {
+      if (!shape) break;
+      if (!bboxOverlap(shape, other)) continue;
+      shape = safe(() => turf.difference(fc([shape, other])), () => shape);
+    }
+    if (shape && turf.area(shape) < 1000) shape = null; // < 0.001 km²: nothing left
+    if (shape) {
+      shape = round(turf.simplify(shape, { tolerance: TERRITORY_CONFIG.shapeSimplifyTolerance, highQuality: false }));
+      given.push(shape);
+    }
+    result.set(r.id, shape ? shape.geometry : null);
+    await breathe();
+  }
+  return result;
+}
+
+// Run a Turf operation; on an error use the fallback instead of failing everything.
+function safe(fn, fallback) {
+  try {
+    return fn();
+  } catch (err) {
+    console.warn("Turf operation failed, using fallback:", err.message);
+    return fallback();
+  }
+}
+
+function bboxOverlap(a, b) {
+  const [ax1, ay1, ax2, ay2] = turf.bbox(a);
+  const [bx1, by1, bx2, by2] = turf.bbox(b);
+  return ax1 <= bx2 && bx1 <= ax2 && ay1 <= by2 && by1 <= ay2;
+}
+
 // Territory changes to save: [{ id, territory: string|null }] (only changed ones).
 // roadPaths is needed for the road-buffer method (see computeBufferTerritories).
-export function territoryUpdates(routes, boundary, roadPaths = new Map()) {
-  const computed = TERRITORY_CONFIG.method === "road-buffer"
-    ? computeBufferTerritories(routes, boundary, roadPaths)
+export async function territoryUpdates(routes, boundary, roadPaths = new Map()) {
+  const method = TERRITORY_CONFIG.method;
+  const computed = method === "shop-buffer" ? await computeShopTerritories(routes, boundary)
+    : method === "road-buffer" ? computeBufferTerritories(routes, boundary, roadPaths)
     : computeTerritories(routes, boundary);
   const updates = [];
   for (const r of routes) {

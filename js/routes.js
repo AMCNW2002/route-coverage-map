@@ -791,7 +791,7 @@ async function regenerate() {
       const latlngs = roadCache.get(coordKey(r.locations));
       if (latlngs) paths.set(r.id, latlngs.map(([lat, lng]) => [lng, lat]));
     }
-    const updates = territoryUpdates(routes, boundary, paths);
+    const updates = await territoryUpdates(routes, boundary, paths);
     if (updates.length) await saveTerritories(updates);
 
     let status = updates.length
@@ -832,7 +832,7 @@ async function loadRoadPathsForCoverage() {
 }
 
 // Warn about coordinates that appear in more than one route.
-// (Only matters for the Voronoi method; road-buffer handles overlaps itself.)
+// (Only matters for the Voronoi method; the buffer methods handle overlaps themselves.)
 function renderConflicts() {
   if (TERRITORY_CONFIG.method !== "voronoi") {
     el.territoryWarn.hidden = true;

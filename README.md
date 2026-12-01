@@ -318,9 +318,19 @@ Each route is stored as `routes/{id}` = `{ name, color, locations: [{name, lat, 
 
 ## Territories ([js/territory.js](js/territory.js))
 
-Each route's territory is a **coverage strip around the route's real roads**, in the route's colour. Everything outside the coverage is the normal map. There are no border lines, and the fill is see-through (`fillOpacity: 0.5`) so road names and town labels stay readable. All settings are in `TERRITORY_CONFIG` at the top of `territory.js`.
+Each route's territory is a **coverage area around the route's shops**, in the route's colour. Everything outside the coverage is the normal map. There are no border lines, and the fill is see-through (`fillOpacity: 0.5`) so road names and town labels stay readable. All settings are in `TERRITORY_CONFIG` at the top of `territory.js`.
 
-**Road coverage (default, `method: "road-buffer"`)**
+**Shop coverage (default, `method: "shop-buffer"`)**
+1. Draw a circle of `bufferKm` (default **3 km**) around every shop. Shops at the same place share one circle.
+2. Merge the circles of the route into one shape, and clip it to the coastline.
+3. Where two routes overlap, the route listed first keeps the shared area. Manually edited territories always win.
+4. The shape is smoothed by about 30 m (`shapeSimplifyTolerance`), so it stays small in Firestore.
+
+This works for any number of shops and does not depend on the order of the stops, so routes with hundreds of shops (and imported lists in A–Z order) get coverage too. The work pauses between routes so the page never freezes. With 25 routes and about 2,400 shops it takes about 3 seconds.
+
+**Road coverage (optional, `method: "road-buffer"`)**
+
+Only useful when the stops are in driving order and a route has at most 100 stops (the OSRM limit). It is heavy for long routes and can make the page unresponsive.
 1. Get the route's **actual road path** from OSRM, through all stops in order. A loop that ends where it starts comes back to the start. The path is cached for the browser session.
 2. Smooth the line by about 11 m (`turf.simplify`). This makes the next step faster without changing the result.
 3. **`turf.buffer`** the line by `bufferKm` (default **3 km on each side**).
